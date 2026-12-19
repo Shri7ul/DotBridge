@@ -11,6 +11,7 @@ Install:
   pip install opencv-python pytesseract pyttsx3
   (also install the Tesseract program itself on your PC)
 """
+import re
 import sys
 import threading
 import cv2
@@ -42,11 +43,11 @@ def speak(text):
             engine = pyttsx3.init()
             engine.setProperty("rate", SPEECH_RATE)
             # speak sentence by sentence so S (stop) works
-            for line in text.split("\n"):
+            for sent in re.split(r"(?<=[.!?])\s+", text):
                 if stop_flag.is_set():
                     break
-                if line.strip():
-                    engine.say(line)
+                if sent.strip():
+                    engine.say(sent)
                     engine.runAndWait()
             engine.stop()
     threading.Thread(target=run, daemon=True).start()
@@ -89,8 +90,24 @@ def best_ocr(frame):
 
 
 def clean(text):
+    """Turn OCR output into smooth, speakable text (one flowing paragraph)."""
     lines = [" ".join(l.split()) for l in text.splitlines()]
-    return "\n".join(l for l in lines if l)
+    # drop junk lines that are mostly symbols
+    good = []
+    for l in lines:
+        if not l:
+            continue
+        letters = sum(ch.isalpha() for ch in l)
+        if letters / max(len(l), 1) >= 0.7:
+            good.append(l)
+    t = " ".join(good)                          # join broken lines
+    t = re.sub(r"(\w)- (\w)", r"\1\2", t)       # fix hyphen line breaks
+    t = re.sub(r"[‘’“”]", "'", t)
+    t = re.sub(r"[*|_~^<>{}\[\]\\/=#@]", " ", t)  # symbols TTS reads badly
+    t = re.sub(r"(?<=[a-z])([.,;:])(?=[A-Za-z])", r"\1 ", t)  # "edition.takes"
+    t = re.sub(r"\s+-\s+", ", ", t)             # lone dashes
+    t = re.sub(r"\s+", " ", t).strip()
+    return t
 
 
 def main():
