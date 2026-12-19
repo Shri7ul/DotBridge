@@ -18,12 +18,11 @@ import pytesseract
 import pyttsx3
 
 # ---- SETTINGS -------------------------------------------------------------
-# 0 = default webcam / DroidCam USB. For phone IP Webcam use the URL below.
-CAMERA_SOURCE = "http://192.168.0.101:8080/video"
-# CAMERA_SOURCE = 0
+# Iriun Webcam shows up as a normal camera number.
+# 0 = laptop camera, 1 = Iriun (change to 0 if you see the laptop camera).
+CAMERA_SOURCE = 1
 
-# Windows only: uncomment and fix the path if Tesseract is not found.
-# pytesseract.pytesseract.tesseract_cmd = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+pytesseract.pytesseract.tesseract_cmd = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
 
 SPEECH_RATE = 150
 # ---------------------------------------------------------------------------
@@ -66,7 +65,9 @@ def main():
     global last_text
     cap = cv2.VideoCapture(CAMERA_SOURCE)
     if not cap.isOpened():
-        print("Camera could not be opened. Check CAMERA_SOURCE / WiFi / app.")
+        cap = cv2.VideoCapture(CAMERA_SOURCE, cv2.CAP_DSHOW)
+    if not cap.isOpened():
+        print("Camera could not be opened. Check CAMERA_SOURCE / Iriun app.")
         sys.exit(1)
 
     print("Ready. SPACE = read page | R = repeat | S = stop | Q = quit")
