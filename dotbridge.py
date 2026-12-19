@@ -25,6 +25,7 @@ CAMERA_SOURCE = 1
 pytesseract.pytesseract.tesseract_cmd = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
 
 SPEECH_RATE = 150
+OCR_LANG = "eng"
 # ---------------------------------------------------------------------------
 
 last_text = ""
@@ -50,10 +51,40 @@ def speak(text):
     threading.Thread(target=run, daemon=True).start()
 
 
-def preprocess(frame):
+def variants(frame):
+    """Make several cleaned-up versions of the image; best one is chosen later."""
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-    gray = cv2.GaussianBlur(gray, (3, 3), 0)
-    return cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[1]
+    # upscale: Tesseract works best when letters are ~30+ px tall
+    gray = cv2.resize(gray, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+    gray = cv2.fastNlMeansDenoising(gray, None, 10, 7, 21)
+
+    plain = gray
+    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(gray)
+    adaptive = cv2.adaptiveThreshold(
+        gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 41, 15)
+    otsu = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[1]
+    return {"plain": plain, "clahe": clahe, "adaptive": adaptive, "otsu": otsu}
+
+
+def best_ocr(frame):
+    """Run OCR on every variant and keep the one with the highest confidence."""
+    best_text, best_score, best_name = "", -1, ""
+    for name, img in variants(frame).items():
+        for psm in (6, 3):  # 6 = single block of text, 3 = auto layout
+            cfg = f"--oem 3 --psm {psm}"
+            data = pytesseract.image_to_data(
+                img, lang=OCR_LANG, config=cfg,
+                output_type=pytesseract.Output.DICT)
+            words = [(w, float(c)) for w, c in zip(data["text"], data["conf"])
+                     if w.strip() and float(c) > 0]
+            if not words:
+                continue
+            score = sum(c for _, c in words) / len(words) * min(len(words), 50) ** 0.5
+            if score > best_score:
+                best_score, best_name = score, f"{name}/psm{psm}"
+                best_text = pytesseract.image_to_string(img, lang=OCR_LANG, config=cfg)
+    print(f"[best method: {best_name}]")
+    return best_text
 
 
 def clean(text):
@@ -69,6 +100,11 @@ def main():
     if not cap.isOpened():
         print("Camera could not be opened. Check CAMERA_SOURCE / Iriun app.")
         sys.exit(1)
+
+    # ask the camera for full HD + autofocus (more pixels = better OCR)
+    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
+    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
+    cap.set(cv2.CAP_PROP_AUTOFOCUS, 1)
 
     print("Ready. SPACE = read page | R = repeat | S = stop | Q = quit")
 
@@ -88,7 +124,7 @@ def main():
         if key == ord(" "):
             print("\nCapturing...")
             cv2.imwrite("capture.jpg", frame)
-            text = clean(pytesseract.image_to_string(preprocess(frame)))
+            text = clean(best_ocr(frame))
             if not text:
                 print("No text found. Adjust light/angle and try again.")
                 speak("No text found")
