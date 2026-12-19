@@ -26,6 +26,7 @@ pytesseract.pytesseract.tesseract_cmd = r"C:\Program Files\Tesseract-OCR\tessera
 
 SPEECH_RATE = 150
 OCR_LANG = "eng"
+USE_ROI = True   # True = after SPACE, drag a box around the text before OCR
 # ---------------------------------------------------------------------------
 
 last_text = ""
@@ -123,6 +124,12 @@ def main():
 
         if key == ord(" "):
             print("\nCapturing...")
+            if USE_ROI:
+                # drag a box around ONLY the text, press ENTER. ESC = use full image
+                x, y, w, h = cv2.selectROI("Select text area", frame, False)
+                cv2.destroyWindow("Select text area")
+                if w > 0 and h > 0:
+                    frame = frame[int(y):int(y + h), int(x):int(x + w)]
             cv2.imwrite("capture.jpg", frame)
             text = clean(best_ocr(frame))
             if not text:
